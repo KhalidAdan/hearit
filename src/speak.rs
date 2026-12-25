@@ -1,8 +1,8 @@
-//! Stage 4: the voice out loud. One thread owns the audio device for the
-//! app's lifetime (rodio's OutputStream can't leave the thread that made
-//! it) and plays one endless sound: whatever is in the queue, or silence.
-//! Everyone else adds to the queue or empties it, so "silence on demand" is
-//! clearing a list.
+//! Stage 4: the voice out loud. Everyone else adds to a queue or empties
+//! it, so "silence on demand" is clearing a list. One thread plays it, and
+//! holds the audio device only while there is something to say: an open
+//! device costs CPU, keeps the PC awake, and is stuck with whichever
+//! speaker was there when it opened.
 //!
 //! The pill's honesty also lives here: every sample that leaves for the
 //! speaker is also sent to a monitor thread, which runs a small FFT over
@@ -15,7 +15,7 @@ use crate::App;
 use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// Caramel-2's native output rate. Playback, the speed control and the
@@ -35,6 +35,9 @@ const DONE_FRAMES: u32 = 10;
 
 // ---- the queue ---------------------------------------------------------
 
+/// The take when there is none. The coordinator counts from 1.
+const NOBODY: u64 = 0;
+
 #[derive(Default)]
 struct Queue {
     /// The take being spoken. Audio made for any other is refused, which is
@@ -47,7 +50,13 @@ struct Queue {
 }
 
 #[derive(Clone, Default)]
-pub struct Speaker(Arc<Mutex<Queue>>);
+pub struct Speaker(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    queue: Mutex<Queue>,
+    take_changed: Condvar,
+}
 
 impl Speaker {
     /// Silence whatever is playing and make room for `take`.
@@ -56,11 +65,12 @@ impl Speaker {
             take,
             ..Queue::default()
         };
+        self.0.take_changed.notify_all();
     }
 
-    /// Silence on demand. Take 0 is nobody's, so nothing can speak up.
+    /// Silence on demand. Nothing can speak up for nobody.
     pub fn stop(&self) {
-        self.begin(0);
+        self.begin(NOBODY);
     }
 
     /// Queue some of `take`'s audio. False if there was nothing to queue, or
@@ -85,13 +95,26 @@ impl Speaker {
         let mut queue = self.queue();
         let over = queue.complete && queue.samples.is_empty();
         over.then(|| {
-            queue.complete = false;
-            queue.take
+            self.0.take_changed.notify_all();
+            std::mem::take(&mut *queue).take
         })
     }
 
+    /// Sleep until the take is one that will do.
+    fn wait_for(&self, will_do: impl Fn(u64) -> bool) -> u64 {
+        self.0
+            .take_changed
+            .wait_while(self.queue(), |queue| !will_do(queue.take))
+            .unwrap()
+            .take
+    }
+
+    fn is_speaking(&self) -> bool {
+        self.queue().take != NOBODY
+    }
+
     fn queue(&self) -> MutexGuard<'_, Queue> {
-        self.0.lock().unwrap()
+        self.0.queue.lock().unwrap()
     }
 }
 
@@ -155,75 +178,76 @@ impl rodio::Source for Voice {
     }
 }
 
-/// Open the audio device on its own thread. hearit without a speaker is
-/// not degraded, it is pointless — so failure here is an error, not
-/// silence. What comes back is the queue, and what was heard of it.
-pub fn open() -> Result<(Speaker, Receiver<Vec<f32>>), String> {
-    let speaker = Speaker::default();
+/// Play whatever is said, for the app's lifetime. rodio's OutputStream
+/// can't leave the thread that made it, so this one opens, holds and drops
+/// it.
+pub fn start(app: &App) {
     let (heard, monitor) = channel();
+    std::thread::spawn({
+        let app = app.clone();
+        move || loop {
+            let take = app.speaker.wait_for(|take| take != NOBODY);
+            match play(&app.speaker, heard.clone()) {
+                Ok(_stream) => {
+                    app.speaker.wait_for(|take| take == NOBODY);
+                }
+                Err(why) => {
+                    app.tell(Event::Failed { take, why });
+                    app.speaker.wait_for(|next| next != take);
+                }
+            }
+        }
+    });
+    std::thread::spawn({
+        let app = app.clone();
+        move || loop {
+            app.speaker.wait_for(|take| take != NOBODY);
+            watch(&app, &monitor);
+        }
+    });
+}
+
+fn play(speaker: &Speaker, heard: Sender<Vec<f32>>) -> Result<rodio::OutputStream, String> {
     let voice = Voice {
         speaker: speaker.clone(),
         batch: Vec::new().into_iter(),
         heard,
     };
-    let (opened, answer) = channel();
-    std::thread::spawn(move || {
-        let stream = rodio::OutputStream::try_default()
-            .map_err(|e| format!("no audio output device: {e}"))
-            .and_then(|(stream, handle)| {
-                handle
-                    .play_raw(voice)
-                    .map(|()| stream)
-                    .map_err(|e| format!("audio output failed: {e}"))
-            });
-        match stream {
-            Ok(_stream) => {
-                let _ = opened.send(Ok(()));
-                // The stream dies with this thread, and this thread with
-                // the process.
-                loop {
-                    std::thread::park();
-                }
-            }
-            Err(e) => {
-                let _ = opened.send(Err(e));
-            }
-        }
-    });
-    answer
-        .recv()
-        .map_err(|_| "the audio thread died before answering")??;
-    Ok((speaker, monitor))
+    let (stream, handle) =
+        rodio::OutputStream::try_default().map_err(|e| format!("no audio output device: {e}"))?;
+    handle
+        .play_raw(voice)
+        .map_err(|e| format!("audio output failed: {e}"))?;
+    Ok(stream)
 }
 
 // ---- the monitor -------------------------------------------------------
 
-/// Feed the pill, and notice when a take has played to its end. Runs for
-/// the app's lifetime; one cheap look per frame when nothing is playing.
-pub fn monitor(app: App, heard: Receiver<Vec<f32>>) {
-    std::thread::spawn(move || {
-        let mut spectrum = Spectrum::new();
-        let mut silent_frames = 0;
-        loop {
-            std::thread::sleep(FRAME);
-            let fresh: Vec<f32> = heard.try_iter().flatten().collect();
-            if !fresh.is_empty() {
-                silent_frames = 0;
-                pill::draw(&app, spectrum.hear(&fresh));
-                continue;
-            }
-            silent_frames += 1;
-            if silent_frames == DONE_FRAMES {
-                spectrum = Spectrum::new();
-                pill::draw(&app, [0; BANDS]);
-            }
-            if silent_frames >= DONE_FRAMES {
-                if let Some(take) = app.speaker.finished() {
-                    app.tell(Event::Finished { take });
-                }
+/// Feed the pill until the voice stops, and notice when a take has played
+/// to its end.
+fn watch(app: &App, heard: &Receiver<Vec<f32>>) {
+    let mut spectrum = Spectrum::new();
+    let mut silent_frames = 0;
+    while app.speaker.is_speaking() {
+        std::thread::sleep(FRAME);
+        let fresh: Vec<f32> = heard.try_iter().flatten().collect();
+        if !fresh.is_empty() {
+            silent_frames = 0;
+            pill::draw(app, spectrum.hear(&fresh));
+            continue;
+        }
+        silent_frames += 1;
+        if silent_frames == DONE_FRAMES {
+            spectrum = Spectrum::new();
+            pill::draw(app, [0; BANDS]);
+        }
+        if silent_frames >= DONE_FRAMES {
+            if let Some(take) = app.speaker.finished() {
+                app.tell(Event::Finished { take });
             }
         }
-    });
+    }
+    pill::draw(app, [0; BANDS]);
 }
 
 /// FFT window: 2048 samples at 48kHz ≈ 43ms of audio per frame.

@@ -95,7 +95,6 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let (speaker, heard) = speak::open()?;
     let settings = settings::load();
     let coordinator = Coordinator::new(settings.idle_minutes);
     let (events, inbox) = channel();
@@ -113,14 +112,14 @@ fn run() -> Result<(), String> {
         events,
         tray: Mutex::default(),
         settings: Mutex::new(settings),
-        speaker,
+        speaker: speak::Speaker::default(),
         making: Mutex::default(),
         engine: Mutex::default(),
         pace: Mutex::default(),
         update: Mutex::default(),
     });
     *app.tray.lock().unwrap() = Some(tray::build(&app)?);
-    speak::monitor(app.clone(), heard);
+    speak::start(&app);
     std::thread::spawn({
         let app = app.clone();
         move || coordinate(&app, coordinator, &inbox)
