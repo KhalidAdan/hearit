@@ -9,20 +9,25 @@ model is loaded, so a refused connection means "still waking".
 
 import argparse
 import json
-import re
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import numpy as np
 import torch
+from safetensors.torch import load_file
 
 import caramel_torch as caramel
 
-# The voice was raised on conversation, and sometimes opens with an "Oh," or a
-# "Well," that isn't in the text. Those takes nearly always start loud, where a
-# faithful one starts with a breath of silence. Which it will be is settled in
-# the first 160 ms, so a bad draw costs next to nothing: draw again.
-SEEDS = range(697, 703)
-QUIET = 0.01
+# The voice was raised on conversation. Asked for a sentence, it often opens
+# with an "Oh," or a "Let's," that isn't in the text; in the middle of reading,
+# it doesn't. So every sentence starts in the middle: the model is told it has
+# just said this, handed the recording (make_opening.py made it, once), and
+# carries on from there. Nobody ever hears it.
+OPENING = "Here is the next part."
+
+STEPS = 7
+SCHEDULE = "cosine125_180"
+SEED = 697
 
 # The streamed voice comes out about 8 dB quieter than a finished recording.
 # This is as much of that as its loudest peaks have room for.
@@ -41,28 +46,30 @@ def pick_device() -> str:
     return "cuda"
 
 
-def speakable(text: str) -> str:
-    # The model reads an opening bracket as stage directions ("(whispering) ...")
-    # and swallows everything inside it. An aside is still text to read.
-    return re.sub(r"^[\s(\[{]+", "", text)
-
-
-def speak(engine: caramel.CaramelEngine, text: str, voice: str):
+@torch.inference_mode()
+def speak(engine: caramel.CaramelEngine, text: str, voice: str, opening: list):
     """Yield the voice in pieces of 320 ms, while the rest is being made."""
-    for seed in SEEDS:
-        patches = engine._patches(text, voice, seed, 7, "normal", "cosine125_180")
-        first = next(patches)
-        if np.abs(engine.vocoder.decode(first)).max() < QUIET:
-            break
+    lm, res, patch, caches, start, limit, _ = engine._prepare_prefix(
+        f"{OPENING} {text}", voice, "normal", SCHEDULE
+    )
+    for patch in opening:
+        _, lm, res = engine._ar_step(lm, patch, start, caches)
+        start += 1
+    # The vocoder hears its end too, so that the first sound joins on smoothly.
     state = {}
-    pending = [first]
-    for patch in patches:
+    engine.vocoder.decode(opening[-1], state)
+
+    pending = []
+    for i, noise in enumerate(engine._noise(limit - len(opening), SEED)):
+        patch = engine._flow(noise, *engine._mu_cond(lm, res, patch, 1), STEPS, SCHEDULE)
+        stop, lm, res = engine._ar_step(lm, patch, start + i, caches)
         pending.append(patch)
-        if len(pending) == 2:
+        done = i > 2 and int(stop[0]) == 1
+        if len(pending) == 2 or done:
             yield engine.vocoder.decode(torch.cat(pending, dim=1), state)
             pending.clear()
-    if pending:
-        yield engine.vocoder.decode(pending[0], state)
+        if done:
+            return
 
 
 def pcm(samples: np.ndarray) -> bytes:
@@ -72,10 +79,11 @@ def pcm(samples: np.ndarray) -> bytes:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     engine: caramel.CaramelEngine
+    openings: dict
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        text = speakable(request["input"])
+        text = request["input"].strip()
         if not text or request["voice"] not in self.engine.voices:
             self.send_error(400)
             return
@@ -85,7 +93,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         try:
-            for samples in speak(self.engine, text, request["voice"]):
+            voice = request["voice"]
+            for samples in speak(self.engine, text, voice, self.openings[voice]):
                 self.send_chunk(pcm(samples))
             self.send_chunk(b"")
         except ConnectionError:
@@ -107,6 +116,10 @@ def main():
 
     device = pick_device()
     Handler.engine = caramel.CaramelEngine(options.weights, device)
+    openings = load_file(Path(__file__).with_name("opening.safetensors"))
+    Handler.openings = {
+        voice: list(patches.to(device, caramel.BF16)) for voice, patches in openings.items()
+    }
     name = torch.cuda.get_device_name() if device == "cuda" else "no NVIDIA card, so slowly"
     print(f"Caramel-2 on {device} ({name}), {caramel.BF16}", flush=True)
     # One request at a time, on purpose: there is one voice, and one card.

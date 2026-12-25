@@ -22,11 +22,13 @@ Two folders, on purpose:
 caramel\                 ships with hearit, a few hundred KB
   server.py              the endpoint, ours
   caramel_torch.py       the port, unmodified
+  opening.safetensors    what every sentence carries on from (below)
+  make_opening.py        the script that recorded it
   requirements.txt       every Python package, pinned and hashed
   setup.ps1              fetches everything below
   LICENSE, NOTICE        Apache 2.0, and the credit it asks for
 
-sidecar\caramel\         installed once, 7.5 GB
+sidecar\caramel\         installed once, 7 GB
   python\                a private Python 3.12 with PyTorch (CUDA 12.8)
   weights\               the model, at one exact revision
 ```
@@ -64,13 +66,27 @@ the same.
 
 ## What it needs from the text
 
-Learned by transcribing what it said (friction #7–#9):
+Learned by transcribing what it said (friction #7–#9). All of it happens
+in hearit, before the text is sent:
 
 - **Numbers as words.** `numbers.rs` spells them out.
 - **Short pieces.** Long text is where it makes most of its mistakes, so
   `sentences.rs` sends one sentence at a time and carves very long ones.
-- **No opening bracket.** It reads "(whispering) …" as an instruction, so
-  the server drops leading brackets and keeps the words.
+- **No brackets, no symbols.** It takes "(whispering) …" for an
+  instruction and has no words for "/" or "°". `normalize.rs` has them.
+
+## Every sentence starts in the middle
+
+Caramel-2 was raised on conversation. Asked for a lone sentence, it opens
+about one in three with something nobody wrote: "Oh,", "Let's", "You
+can". In the middle of reading it doesn't. So the model is told it has
+just said "Here is the next part.", is handed its own recording of that
+(two seconds, 23 KB, made once), and carries on from there. Handing it
+over skips the expensive half of the work, and nobody ever hears it.
+
+What didn't help: other seeds, more steps, stronger guidance, a "calm
+narrator" instruction, less noise, starting from recorded silence, and
+rejecting takes that start loud (friction #10).
 
 ## Warmup
 
@@ -79,18 +95,18 @@ first answer. A second one follows at full speed and measures the pace:
 seconds of voice made per second. `engine.log` has the number:
 
 ```
-engine warm in 9.8s — makes 2.4s of voice per second
+engine warm in 8.1s — makes 2.4s of voice per second
 ```
 
-If the pace comfortably beats your listening speed, sentences play while
-they are still being made. If not, each is finished first.
+That number decides how much of a sentence hearit has in hand before it
+starts to play it.
 
 ## The engine has a metabolism (sayit's, ported)
 
 After `idle_minutes` of idle (settings.json, default 5, 0 = never) the
 coordinator kills the engine and its VRAM comes home. A press from sleep
 still grabs instantly while the engine wakes, and the take waits for it:
-that costs around ten seconds, where Kokoro took one or two. If that
+that costs several seconds, where Kokoro took one or two. If that
 grates, raise `idle_minutes`. The tray's "Free VRAM" is the manual
 version of the same path. The key always works; the user manages nothing.
 

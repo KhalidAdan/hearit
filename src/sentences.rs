@@ -18,6 +18,7 @@ static SENTENCE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$"#).expect("the pattern is valid")
 });
 
+/// Empty when there is nothing in the text that could be said.
 pub fn split(text: &str) -> Vec<String> {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut sentences: Vec<String> = Vec::new();
@@ -34,9 +35,7 @@ pub fn split(text: &str) -> Vec<String> {
             _ => sentences.push(piece.to_string()),
         }
     }
-    if sentences.is_empty() {
-        sentences.push(flat);
-    }
+    sentences.retain(|sentence| sentence.contains(char::is_alphanumeric));
     sentences
 }
 
@@ -99,7 +98,8 @@ mod tests {
     }
 
     #[test]
-    fn nothing_but_punctuation_is_still_one_piece() {
-        assert_eq!(split("..."), ["..."]);
+    fn punctuation_alone_is_nothing_to_say() {
+        assert!(split("... ?!").is_empty());
+        assert_eq!(split("Wait... * * *"), ["Wait... * * *"]);
     }
 }

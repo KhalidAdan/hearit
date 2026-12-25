@@ -17,7 +17,7 @@ types); hearit is the key that speaks (you point, it reads).
    [Releases](https://github.com/KhalidAdan/hearit/releases). Updates
    after that are automatic and tiny.
 2. **The voice** — right-click hearit in the tray and pick **Install the
-   voice…**. It fetches about 5 GB, once, and takes 7.5 GB of disk. If the
+   voice…**. It fetches about 5 GB, once, and takes 7 GB of disk. If the
    download breaks, pick it again and it carries on from where it stopped.
 
 It wants an NVIDIA card (RTX 20 series or newer). Without one the voice

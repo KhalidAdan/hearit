@@ -95,11 +95,11 @@ and decimal points must be gone before anything looks for sentence ends.
 
 ## Playing it while it is still being made
 
-The sidecar sends audio as it makes it. hearit plays it live only if this
-machine makes voice comfortably faster than you listen — the warmup
-measures that, and a high speed setting needs more. Otherwise the
-sentence is finished first. A voice that stops to breathe mid-word is
-worse than one that starts a moment later.
+The sidecar sends audio as it makes it, and the warmup measures its pace:
+seconds of voice made per second. A machine comfortably faster than you
+listen plays at once. A slower one gets a head start, just long enough
+that you never catch up with it (`head_start` in main.rs). A voice that
+stops to breathe mid-word is worse than one that starts a moment later.
 
 The model has no speed setting. `stretch.rs` changes the tempo afterwards
 and leaves the pitch alone.

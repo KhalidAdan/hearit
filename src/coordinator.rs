@@ -166,13 +166,13 @@ impl Coordinator {
     fn grabbed(&mut self, pressed_ms: u64, grab: &Grab, now: Instant) -> Vec<Effect> {
         let text = grab.text.trim();
         let repeated = self.take.as_ref().is_some_and(|take| take.text == text);
-        if text.is_empty() || repeated {
+        // Normalize BEFORE splitting (friction #5: dotted abbreviations
+        // fracture the splitter).
+        let sentences = sentences::split(&numbers::spell(&normalize(text)));
+        if sentences.is_empty() || repeated {
             return self.stop(now);
         }
 
-        // Normalize BEFORE splitting (friction #5: dotted abbreviations
-        // fracture the splitter), but AFTER the grammar check above.
-        let sentences = sentences::split(&numbers::spell(&normalize(text)));
         self.takes += 1;
         self.sleep_at = None;
         self.take = Some(Take {
@@ -335,6 +335,7 @@ mod tests {
         let mut rig = Rig::new();
         rig.select(TEXT);
         assert!(stops(&rig.select("  \n")));
+        assert!(stops(&rig.select("* * *")));
         // And it is harmless when nothing is speaking.
         assert!(stops(&rig.select("")));
     }

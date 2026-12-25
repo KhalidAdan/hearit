@@ -32,6 +32,18 @@ pub fn rewrite(text: &str, rules: &[Rule]) -> String {
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     vec![
+        // #8 Brackets: the voice takes what's inside for stage directions and
+        // doesn't read it. An aside is still text, so it gets the commas a
+        // person would give it. "f()" has no aside; an aside that is a whole
+        // sentence, or ends one, already has its punctuation.
+        rule(r"[(\[{]\s*[)\]}]", |_| String::new()),
+        rule(r"(?m)(^\s*|[.!?…]\s+)[(\[{]+", |m| m[1].into()),
+        rule(r"\s*[(\[{]+\s*", |_| ", ".into()),
+        rule(
+            r"(?m)(?<=[.,;:!?…])[)\]}]+|[)\]}]+(?=\s*(?:[.,;:!?…]|$))",
+            |_| String::new(),
+        ),
+        rule(r"\s*[)\]}]+\s*", |_| ", ".into()),
         // #5 "U.S." → "U S": dotted initialisms read as sentence ends, both
         // by the voice and by our own splitter. Uppercase single letters
         // only — narrow on purpose.
@@ -50,13 +62,20 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         // "well-known" must never become "well to known", and 2019-01-01 is
         // ambiguous.
         rule(r"(\d)\s*[–—]\s*(?=\d)", |m| format!("{} to ", &m[1])),
-        // #1 "$60 million" → "60 million dollars". The $ moves to the end
+        // #1 "$60 million" → "60 million dollars". The sign moves to the end
         // and becomes a word, wrapping any scale word and any range the
         // previous rule produced ("$5 to 10 million" → "5 to 10 million
         // dollars").
         rule(
-            r"(?i)\$(\d[\d,]*(?:\.\d+)?(?:\s+to\s+\d[\d,]*(?:\.\d+)?)?(?:\s+(?:thousand|million|billion|trillion))?)\b",
-            |m| format!("{} dollars", &m[1]),
+            r"(?i)([$£€])(\d[\d,]*(?:\.\d+)?(?:\s+to\s+\d[\d,]*(?:\.\d+)?)?(?:\s+(?:thousand|million|billion|trillion))?)\b",
+            |m| {
+                let money = match &m[1] {
+                    "$" => "dollars",
+                    "£" => "pounds",
+                    _ => "euros",
+                };
+                format!("{} {money}", &m[2])
+            },
         ),
         // #6 "PR #1000" → "PR number 1000". A hash flanking digits means
         // "number" in English.
@@ -65,12 +84,29 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         // rule for decimals AND version strings: any dot flanked by digits
         // becomes "point". No float parsing, no special cases.
         rule(r"(?<=\d)\.(?=\d)", |_| " point ".into()),
+        // #9 The symbols people have words for, and the voice doesn't. A dot
+        // inside a name ("main.rs", "example.com") is one of them; a capital
+        // after it is a sentence whose space got lost.
+        rule(r"(?i)\bhttps?://(?:www\.)?", |_| String::new()),
+        rule(r"(?<=\w)\.(?=[a-z])", |_| " dot ".into()),
+        rule(r"(?<=\d)\s*km\b", |_| " kilometers".into()),
+        rule(r"(?i)\band/or\b", |_| "and or".into()),
+        rule(r"(?<=\w)/(?=\w)", |_| " slash ".into()),
+        rule(r"\s*°\s*", |_| " degrees ".into()),
+        rule(r"\s*@\s*", |_| " at ".into()),
+        rule(r"#(?=\w)", |_| "hashtag ".into()),
+        rule(r"\s*=+\s*", |_| " equals ".into()),
+        rule(r"\s+\+\s+", |_| " plus ".into()),
+        rule(r"\s+<\s+", |_| " is less than ".into()),
+        rule(r"\s+>\s+", |_| " is greater than ".into()),
         // #4 Remaining en/em dashes are prose dashes — the author holding
         // two clauses apart. A dash is a breath, so it becomes a comma
         // instead of vanishing and welding the clauses together.
         rule(r"\s*[–—]+\s*", |_| ", ".into()),
-        // Hygiene: the rewrites above can leave doubled spaces.
+        // Hygiene: the rewrites above can leave doubled spaces, and spaces
+        // in front of punctuation.
         rule(r" {2,}", |_| " ".into()),
+        rule(r" +(?=[.,;:!?…])", |_| String::new()),
     ]
 });
 
@@ -137,6 +173,53 @@ mod tests {
     #[test]
     fn friction_6_a_hash_before_a_number_is_number() {
         assert_eq!(normalize("PR #1000 landed"), "PR number 1000 landed");
+    }
+
+    #[test]
+    fn friction_8_an_aside_is_read_with_commas() {
+        for (written, spoken) in [
+            (
+                "The engineers disagreed (loudly), but built it.",
+                "The engineers disagreed, loudly, but built it.",
+            ),
+            (
+                "The result [see the appendix] was a surprise.",
+                "The result, see the appendix, was a surprise.",
+            ),
+            (
+                "(See the second page.) Then come back (please).",
+                "See the second page. Then come back, please.",
+            ),
+            ("It ended. (Nobody knew.)", "It ended. Nobody knew."),
+            ("Call quit() twice", "Call quit twice"),
+        ] {
+            assert_eq!(normalize(written), spoken);
+        }
+    }
+
+    #[test]
+    fn friction_9_symbols_people_have_words_for() {
+        for (written, spoken) in [
+            (
+                "£20 or €30, at 90°.",
+                "20 pounds or 30 euros, at 90 degrees.",
+            ),
+            ("open main.rs now", "open main dot rs now"),
+            (
+                "see https://www.example.com/docs",
+                "see example dot com slash docs",
+            ),
+            ("5km or 12 km away", "5 kilometers or 12 kilometers away"),
+            ("cats and/or dogs", "cats and or dogs"),
+            ("me@home in #general", "me at home in hashtag general"),
+            (
+                "a + b = c, and a > b",
+                "a plus b equals c, and a is greater than b",
+            ),
+            ("It ended.Then it began.", "It ended.Then it began."),
+        ] {
+            assert_eq!(normalize(written), spoken);
+        }
     }
 
     #[test]

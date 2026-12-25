@@ -40,14 +40,13 @@ fn caramel_name(voice: Voice) -> &'static str {
     }
 }
 
-async fn request(text: &str, voice: Voice) -> Result<reqwest::Response, String> {
+async fn request(text: &str, voice: Voice) -> reqwest::Result<reqwest::Response> {
     CLIENT
         .post(format!("http://127.0.0.1:{PORT}/v1/audio/speech"))
         .json(&serde_json::json!({ "input": text, "voice": caramel_name(voice) }))
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| format!("the voice didn't answer: {e}"))
 }
 
 /// Speak one sentence, handing over the sound as it arrives. Patient: if
@@ -65,7 +64,10 @@ pub async fn speak(
         let asked = Instant::now();
         match request(text, voice).await {
             Ok(response) => break (response, asked),
-            Err(e) if start.elapsed() >= patience => return Err(e),
+            // A refusal is an answer: asking again won't change it.
+            Err(e) if e.is_status() || start.elapsed() >= patience => {
+                return Err(format!("the voice didn't answer: {e}"));
+            }
             Err(_) => tokio::time::sleep(Duration::from_millis(400)).await,
         }
     };

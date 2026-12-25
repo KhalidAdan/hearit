@@ -122,11 +122,35 @@ and compared.*
 - **Fix:** [src/numbers.rs](../src/numbers.rs) spells every number out,
   after the normalize pass. **FIXED in v0.3.0.**
 
-## 8. An opening bracket swallows the aside
+## 8. Brackets swallow what's inside them
 
-- **2026-12-24** — `(See the second page.) Then come back.` spoken as
-  "Then come back." The model takes brackets at the start for stage
-  directions, "(whispering) …", and doesn't read them.
+- **2026-12-24** — `The engineers disagreed (loudly), but built it.`
+  spoken without "loudly"; `(See the second page.) Then come back.` as
+  "Then come back." The model takes brackets for stage directions,
+  "(whispering) …", and doesn't read them.
 - **Stage:** the model, by design.
-- **Fix:** the server drops brackets from the start of a sentence and
-  keeps the words. **FIXED in v0.3.0.**
+- **Fix:** an aside gets commas instead, in the normalize pass. **FIXED in
+  v0.3.0.**
+
+## 9. Symbols it has no words for
+
+- **2026-12-24** — `client/server` spoken as "client, bless server",
+  `ninety°` as "ninety jeans", `#general` as "Heistak General",
+  `main.rs` as "mainDichorises". Kokoro's own server translated symbols
+  before the voice saw them; nothing does that now but us.
+- **Stage:** the normalize pass, which leaned on the old sidecar for these.
+- **Fix:** a rule each for the ones people have words for: `/ ° @ # = +
+  < > £ €`, dots inside names, `https://`, `km`. `&` and `%` were already
+  fine. **FIXED in v0.3.0.**
+
+## 10. "Oh," — words nobody wrote
+
+- **2026-12-24** — `See the second page for details.` spoken as "Let's see
+  the second page for details."; others opened with "Ooh,", "Well,",
+  "You can". About one sentence in three.
+- **Stage:** the model. It was raised on conversation, where people open
+  that way. It never does it in the middle of reading.
+- **Fix:** every sentence starts in the middle
+  ([sidecar.md](sidecar.md#every-sentence-starts-in-the-middle)). On a
+  page of 28 sentences: 9 invented openings before, none after. **FIXED in
+  v0.3.0.**

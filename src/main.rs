@@ -251,18 +251,14 @@ async fn speak_all(app: &App, take: u64, sentences: &[String]) -> Result<(), Str
                 app.tell(Event::Started { take, at_ms });
             }
         };
-        // Play it while it is still being made only if the engine can stay
-        // ahead of the listener. A voice that stops to breathe mid-word is
-        // worse than one that starts a moment later.
-        let live = *app.pace.lock().unwrap() > speed * 1.25;
         let mut stretch = Stretch::new(speed);
         let mut held = Vec::new();
+        let mut enough = head_start(sentence, *app.pace.lock().unwrap(), speed);
         let spoken = synth::speak(sentence, voice, PATIENCE, |samples| {
-            let samples = stretch.push(&samples);
-            if live {
-                play(samples);
-            } else {
-                held.extend(samples);
+            held.extend(stretch.push(&samples));
+            if held.len() >= enough {
+                enough = 0;
+                play(std::mem::take(&mut held));
             }
         })
         .await?;
@@ -282,4 +278,37 @@ async fn speak_all(app: &App, take: u64, sentences: &[String]) -> Result<(), Str
         }
     }
     Ok(())
+}
+
+/// How many samples of a sentence to have in hand before playing it, so
+/// that the listener never catches up with the engine. A voice that stops
+/// to breathe mid-word is worse than one that starts a moment later. An
+/// engine well ahead of the listener needs none; one of unknown pace needs
+/// the lot.
+fn head_start(sentence: &str, pace: f32, speed: f32) -> usize {
+    // A slow talker's guess at its length, so as not to guess short.
+    let heard_seconds = sentence.chars().count() as f32 / 12.0 / speed;
+    // Count on four fifths of the pace: the card has other work to do.
+    let kept_up = (0.8 * pace / speed).min(1.0);
+    (heard_seconds * (1.0 - kept_up) * speak::SAMPLE_RATE as f32) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fast_engine_plays_at_once_and_a_slow_one_gets_a_head_start() {
+        // 24 characters: two seconds, spoken slowly.
+        let sentence = "Two seconds, more or so.";
+        let seconds =
+            |pace, speed| head_start(sentence, pace, speed) as f32 / speak::SAMPLE_RATE as f32;
+        let about = |seconds: f32, expected: f32| assert!((seconds - expected).abs() < 0.001);
+        about(seconds(2.0, 1.0), 0.0);
+        about(seconds(1.0, 1.0), 0.4);
+        // Listening faster uses it up faster.
+        about(seconds(2.0, 2.0), 0.2);
+        // Not measured yet.
+        about(seconds(0.0, 1.0), 2.0);
+    }
 }

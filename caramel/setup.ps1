@@ -3,7 +3,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File caramel\setup.ps1 -To sidecar\caramel
 #
-# About 5 GB to download and 7.5 GB on disk, all of it in that one folder.
+# About 5 GB to download and 7 GB on disk, all of it in that one folder.
 # Every file is checked against a hash written down here. Run it again after a
 # broken download and it carries on from where it stopped.
 
