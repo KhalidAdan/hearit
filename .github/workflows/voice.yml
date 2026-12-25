@@ -1,0 +1,39 @@
+# Installs the voice on a clean Windows machine, exactly as the tray menu
+# does, and makes it say something. Run by hand when anything in caramel/
+# changes: it downloads 5 GB. There is no GPU here, so it says it slowly.
+name: Voice
+
+on:
+  workflow_dispatch:
+
+jobs:
+  speak:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # Windows PowerShell, not pwsh: it's the one every Windows has.
+      - name: Install the voice
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File caramel\setup.ps1 -To sidecar\caramel
+      - name: Installing again finds nothing to do
+        shell: powershell
+        run: |
+          $took = Measure-Command { powershell -NoProfile -ExecutionPolicy Bypass -File caramel\setup.ps1 -To sidecar\caramel | Out-Host }
+          Write-Host "$([int]$took.TotalSeconds) seconds"
+          if ($LASTEXITCODE -ne 0 -or $took.TotalSeconds -gt 180) { exit 1 }
+      - name: Say something
+        shell: powershell
+        run: |
+          $voice = Start-Process sidecar\caramel\python\python.exe -PassThru -NoNewWindow -ArgumentList "-E -s -B caramel\server.py --weights sidecar\caramel\weights --port 8880"
+          foreach ($name in "female", "male") {
+              '{"input": "See the second page for details.", "voice": "caramel-2-' + $name + '"}' | Out-File -Encoding ascii request.json
+              curl.exe --silent --show-error --fail --retry 60 --retry-delay 2 --retry-all-errors --max-time 600 -H "Content-Type: application/json" --data-binary "@request.json" -o "$name.pcm" -w "%{time_total}s\n" http://127.0.0.1:8880/v1/audio/speech
+              if ($LASTEXITCODE -ne 0 -or (Get-Item "$name.pcm").Length -lt 96000) { exit 1 }
+          }
+          Stop-Process $voice
+          Get-ChildItem sidecar\caramel | ForEach-Object { "{0,-10} {1:N1} GB" -f $_.Name, ((Get-ChildItem -Recurse $_.FullName | Measure-Object Length -Sum).Sum / 1GB) }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice
+          path: "*.pcm"

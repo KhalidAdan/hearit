@@ -1,0 +1,60 @@
+[package]
+name = "hearit"
+version = "0.3.0"
+license = "MIT"
+description = "The key that speaks. Select anything, press the key, hear it read aloud."
+authors = ["Khalid"]
+edition = "2021"
+
+[dependencies]
+# RUNE has no releases yet, so it is pinned to one commit, the same one as
+# sayit's. The features are the ones hearit uses; the default set also
+# carries media playback, spellcheck and devtools.
+rune = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false, features = [
+    "accessibility",
+    "cpu-boot",
+    "desktop-shell",
+    "icons",
+    "layer-effects",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "uber-shaders",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+arboard = "3"
+enigo = "0.6"
+# The voice on localhost, and the updater's downloads from GitHub.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+rodio = { version = "0.20", default-features = false }
+rustfft = "6"
+# The normalize pass needs lookahead, which plain `regex` leaves out.
+fancy-regex = "0.14"
+auto-launch = "0.5"
+dirs = "6"
+# The updater (update.rs): compare versions, check the release signature.
+semver = "1"
+base64 = "0.22"
+minisign-verify = "0.2"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    # Starting a downloaded installer (windows.rs).
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+# RUNE's own release settings. Most of the exe is RUNE, and most of RUNE is
+# code hearit never calls: this is what leaves it out.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

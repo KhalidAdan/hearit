@@ -78,11 +78,11 @@ injecting text at your cursor, hearit begins by lifting text from your selection
 clipboard trick is the same trick, mirrored. Each stage replaceable without the others
 noticing: swap the voice model, keep the plumbing; redraw the pill, keep the pipeline.
 
-The house is the same house: Tauri. Rust owns the OS-facing stages — hotkey, clipboard,
-audio device. TypeScript orchestrates and draws the pill. The voice model runs as a
-sidecar — a Kokoro-class local TTS we talk to, never link against — behind the same
-boundary sayit keeps whisper.cpp behind. Two projects, one architecture, each teaching
-the other.
+The house is the same house: one Rust process, drawn with RUNE. Small modules own the
+OS-facing stages — hotkey, clipboard, audio device — and one coordinator makes the
+decisions. The voice model runs as a sidecar — a local TTS we talk to, never link
+against — behind the same boundary sayit keeps its own engine behind. Two projects, one
+architecture, each teaching the other.
 
 ## The Road
 

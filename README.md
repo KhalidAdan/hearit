@@ -9,22 +9,19 @@ types); hearit is the key that speaks (you point, it reads).
 
 - [docs/north-star.md](docs/north-star.md) — why it exists and what it refuses to be
 - [docs/architecture.md](docs/architecture.md) — how it sits in the machine
-- [docs/sidecar.md](docs/sidecar.md) — the Kokoro voice engine and how to fetch it
+- [docs/sidecar.md](docs/sidecar.md) — the voice, and how it is kept
 
 ## Install
 
-Two downloads from [Releases](https://github.com/KhalidAdan/hearit/releases),
-one time each:
+1. **The app** — run `hearit_x.y.z_x64-setup.exe` from
+   [Releases](https://github.com/KhalidAdan/hearit/releases). Updates
+   after that are automatic and tiny.
+2. **The voice** — right-click hearit in the tray and pick **Install the
+   voice…**. It fetches about 5 GB, once, and takes 7.5 GB of disk. If the
+   download breaks, pick it again and it carries on from where it stopped.
 
-1. **The app** — run `hearit_x.y.z_x64-setup.exe`. Updates after that are
-   automatic and tiny.
-2. **The voice** — download
-   [hearit-sidecar-cuda-win64.zip](https://github.com/KhalidAdan/hearit/releases/download/sidecar-v1/hearit-sidecar-cuda-win64.zip)
-   (~1.7GB, once) and extract it so `sidecar\` sits next to `hearit.exe`.
-   Needs an NVIDIA GPU; no GPU, rename the bundled `koko-cpu.exe` over
-   `koko.exe` (works, slower). The app and the voice live in separate
-   releases on purpose: the app updates weekly and silently, the voice is
-   bought once — see docs/sidecar.md.
+It wants an NVIDIA card (RTX 20 series or newer). Without one the voice
+still works, but slower than you'd listen.
 
 Then: select text anywhere, press **F10**. Press again on nothing to
 stop; the pill's ✕ also stops; a new selection wins instantly.
@@ -32,9 +29,23 @@ stop; the pill's ✕ also stops; a new selection wins instantly.
 ## Dev
 
 ```
-npm install
-npm run tauri dev
+cargo run
+cargo test
+```
+
+One Rust process, drawn with [RUNE](https://github.com/anomalyco/rune);
+no web view, no Node. To install the voice for a repo build:
+
+```
+powershell -ExecutionPolicy Bypass -File caramel\setup.ps1 -To sidecar\caramel
 ```
 
 Dead air per take is logged to the console and to `dead-air-log.csv` in
 the app config dir — that file is the project's conscience.
+
+## Credits
+
+The voice is [Caramel-2](https://huggingface.co/naklecha/caramel-2) by
+[Cloudy](https://cloudy.so), in
+[sparerlemming's Windows port](https://huggingface.co/sparerlemming/caramel-2-windows),
+under Apache 2.0 (`caramel/LICENSE`, `caramel/NOTICE`).
