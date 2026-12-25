@@ -31,7 +31,7 @@ SEED = 697
 
 # The streamed voice comes out about 8 dB quieter than a finished recording.
 # This is as much of that as its loudest peaks have room for.
-GAIN = 1.7
+GAIN = 1.4
 
 
 def pick_device() -> str:
