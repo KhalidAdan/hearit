@@ -17,6 +17,13 @@ import torch
 
 import caramel_torch as caramel
 
+# The voice was raised on conversation, and sometimes opens with an "Oh," or a
+# "Well," that isn't in the text. Those takes nearly always start loud, where a
+# faithful one starts with a breath of silence. Which it will be is settled in
+# the first 160 ms, so a bad draw costs next to nothing: draw again.
+SEEDS = range(697, 703)
+QUIET = 0.01
+
 # The streamed voice comes out about 8 dB quieter than a finished recording.
 # This is as much of that as its loudest peaks have room for.
 GAIN = 1.7
@@ -40,6 +47,24 @@ def speakable(text: str) -> str:
     return re.sub(r"^[\s(\[{]+", "", text)
 
 
+def speak(engine: caramel.CaramelEngine, text: str, voice: str):
+    """Yield the voice in pieces of 320 ms, while the rest is being made."""
+    for seed in SEEDS:
+        patches = engine._patches(text, voice, seed, 7, "normal", "cosine125_180")
+        first = next(patches)
+        if np.abs(engine.vocoder.decode(first)).max() < QUIET:
+            break
+    state = {}
+    pending = [first]
+    for patch in patches:
+        pending.append(patch)
+        if len(pending) == 2:
+            yield engine.vocoder.decode(torch.cat(pending, dim=1), state)
+            pending.clear()
+    if pending:
+        yield engine.vocoder.decode(pending[0], state)
+
+
 def pcm(samples: np.ndarray) -> bytes:
     return (np.clip(samples * GAIN, -1.0, 1.0) * 32767).astype("<i2").tobytes()
 
@@ -60,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         try:
-            for samples in self.engine.stream(text, request["voice"]):
+            for samples in speak(self.engine, text, request["voice"]):
                 self.send_chunk(pcm(samples))
             self.send_chunk(b"")
         except ConnectionError:

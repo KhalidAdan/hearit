@@ -7,9 +7,10 @@ when a cluster forms, not per-entry.
 Format: date noticed · what happened · suspected stage · fix shape.
 
 **Entries 1–6: FIXED in v0.2.2** by the normalize pass
-([src/normalize.ts](../src/normalize.ts)) — ordered rules, run on the
+([src/normalize.rs](../src/normalize.rs)) — ordered rules, run on the
 whole grabbed text before the sentence splitter, each rule citing its
-entry here, each entry's literal example a test in normalize.test.ts.
+entry here, each entry's literal example one of its tests. They were
+earned with Kokoro; the rules survived the change of voice, as planned.
 
 ---
 
@@ -106,3 +107,26 @@ entry here, each entry's literal example a test in normalize.test.ts.
   presumably `%` is fine (it said "percent" in #2), watch for `°`, `£`,
   `€`, `&`.
 - **Status:** logged, clustering with #1.
+
+---
+
+*From here on: Caramel-2. These were heard by a transcriber before they
+were heard by ears — every sentence the voice made was written down again
+and compared.*
+
+## 7. Digits come out as nonsense
+
+- **2026-12-24** — `In 2019` spoken as "Quarkway 9"; `1,250 people` as
+  "1 to 2 people". The same numbers in words were read perfectly.
+- **Stage:** the model. Its own card says it gets one in ten wrong.
+- **Fix:** [src/numbers.rs](../src/numbers.rs) spells every number out,
+  after the normalize pass. **FIXED in v0.3.0.**
+
+## 8. An opening bracket swallows the aside
+
+- **2026-12-24** — `(See the second page.) Then come back.` spoken as
+  "Then come back." The model takes brackets at the start for stage
+  directions, "(whispering) …", and doesn't read them.
+- **Stage:** the model, by design.
+- **Fix:** the server drops brackets from the start of a sentence and
+  keeps the words. **FIXED in v0.3.0.**

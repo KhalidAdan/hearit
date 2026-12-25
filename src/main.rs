@@ -239,7 +239,12 @@ async fn speak_all(app: &App, take: u64, sentences: &[String]) -> Result<(), Str
             let settings = app.settings.lock().unwrap();
             (settings.voice, settings.speed)
         };
-        let mut play = |samples: Vec<f32>| {
+        let mut play = |mut samples: Vec<f32>| {
+            if !started {
+                // The voice breathes in before it speaks. Between sentences
+                // that is a pause; before the first it is dead air.
+                samples.drain(..speak::silence_before(&samples));
+            }
             if app.speaker.add(take, samples) && !started {
                 started = true;
                 let at_ms = hotkey::now_ms();

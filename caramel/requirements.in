@@ -1,13 +1,14 @@
 # What caramel_torch.py imports. The CUDA 12.8 build of PyTorch, because it
-# covers both the RTX 20 series and the newest cards. To lock again:
+# covers both the RTX 20 series and the newest cards. These are the versions the
+# port was tested with, and that matters: tokenizers 1.0 breaks it. To lock again:
 #   uv pip compile requirements.in -o requirements.txt --generate-hashes
 #     --python-platform x86_64-pc-windows-msvc --python-version 3.12
 #     --only-binary :all: --emit-index-url --index-strategy unsafe-best-match
 #     --index https://download.pytorch.org/whl/cu128
 torch==2.11.0+cu128
-numpy
-scipy
-soundfile
-safetensors
-tokenizers
-pyloudnorm
+numpy==2.5.5
+scipy==1.18.1
+soundfile==0.14.0
+safetensors==0.8.0
+tokenizers==0.23.3
+pyloudnorm==0.2.0

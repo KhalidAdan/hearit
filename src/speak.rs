@@ -63,14 +63,15 @@ impl Speaker {
         self.begin(0);
     }
 
-    /// Queue some of `take`'s audio. False if that take has been stopped.
+    /// Queue some of `take`'s audio. False if there was nothing to queue, or
+    /// that take has been stopped.
     pub fn add(&self, take: u64, samples: Vec<f32>) -> bool {
         let mut queue = self.queue();
-        let current = queue.take == take;
-        if current {
+        let wanted = queue.take == take && !samples.is_empty();
+        if wanted {
             queue.samples.extend(samples);
         }
-        current
+        wanted
     }
 
     /// `take` has nothing more to say.
@@ -92,6 +93,17 @@ impl Speaker {
     fn queue(&self) -> MutexGuard<'_, Queue> {
         self.0.lock().unwrap()
     }
+}
+
+/// How many samples pass before anything can be heard, less a hair so the
+/// first consonant keeps its edge.
+pub fn silence_before(samples: &[f32]) -> usize {
+    const AUDIBLE: f32 = 0.01;
+    const EDGE: usize = SAMPLE_RATE as usize / 50;
+    samples
+        .iter()
+        .position(|sample| sample.abs() > AUDIBLE)
+        .map_or(samples.len(), |heard| heard.saturating_sub(EDGE))
 }
 
 // ---- the audio thread --------------------------------------------------
@@ -398,6 +410,15 @@ mod tests {
         assert!(!speaker.add(2, vec![0.5; 10]));
         speaker.complete(2);
         assert_eq!(speaker.finished(), None);
+    }
+
+    #[test]
+    fn leading_silence_is_found_but_not_the_first_consonant() {
+        let quiet = vec![0.001; 5_000];
+        assert_eq!(silence_before(&quiet), 5_000);
+        let speech = [&quiet[..], &[0.02, 0.5]].concat();
+        assert_eq!(silence_before(&speech), 5_000 - 960);
+        assert_eq!(silence_before(&[0.5; 10]), 0);
     }
 
     #[test]
